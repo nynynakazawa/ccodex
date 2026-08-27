@@ -6,6 +6,7 @@ import {
   codexCliPathAgentPath,
   codexCliPathPlist,
   CODEX_CLI_PATH_LABEL,
+  disableCliPathAgent,
   getCodexCliPathEnv,
   installCliPathAgent,
   launchAgentLoaded,
@@ -96,5 +97,16 @@ describe("CODEX_CLI_PATH login hook", () => {
     expect(uninstallCliPathAgent(record, state.runtime)).toBe(false);
     expect(getCodexCliPathEnv(state.runtime)).toBe("/user/codex");
     expect(existsSync(record.path)).toBe(true);
+  });
+
+  it("removes an orphaned generated hook and clears its matching GUI value", () => {
+    const entry = fixture();
+    const state = launchctl();
+    installCliPathAgent(entry, undefined, state.runtime);
+
+    expect(disableCliPathAgent(entry, state.runtime)).toBe(true);
+    expect(getCodexCliPathEnv(state.runtime)).toBeUndefined();
+    expect(launchAgentLoaded(state.runtime)).toBe(false);
+    expect(existsSync(codexCliPathAgentPath())).toBe(false);
   });
 });

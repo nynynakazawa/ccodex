@@ -154,3 +154,22 @@ export function uninstallCliPathAgent(
   }
   return true;
 }
+
+/**
+ * Remove a generated desktop hook when an older manifest did not record it.
+ * Never remove a file that no longer matches the exact CCodex-generated plist.
+ */
+export function disableCliPathAgent(
+  entryShimPath: string,
+  runtime: LaunchctlRuntime = systemLaunchctl,
+): boolean {
+  const path = codexCliPathAgentPath();
+  const expected = codexCliPathPlist(entryShimPath);
+  if (existsSync(path)) {
+    if (fileHash(path) !== sha256(expected)) return false;
+    bootout(runtime);
+    rmSync(path, { force: true });
+  }
+  if (getCodexCliPathEnv(runtime) === entryShimPath) setCodexCliPathEnv(undefined, runtime);
+  return true;
+}

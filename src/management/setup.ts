@@ -25,7 +25,7 @@ import {
   installRemoteCodexShim, relocatedDelegate, restoreRemoteCodexShim, type RemoteCodexShim,
 } from "./remoteShim.js";
 import {
-  installCliPathAgent, uninstallCliPathAgent, type CliPathAgentInstall,
+  disableCliPathAgent, installCliPathAgent, uninstallCliPathAgent, type CliPathAgentInstall,
 } from "../desktop/launchAgent.js";
 import { ccodexChildEnvironment } from "../runtime/environment.js";
 
@@ -404,6 +404,13 @@ export async function setup(args: readonly string[]): Promise<number> {
   const configPath = join(layout.home, "config.toml");
   let installedConfig = false;
   try {
+    if (!desktopApp && process.platform === "darwin") {
+      const entry = join(layout.bin, "codex");
+      if (process.env.CODEX_CLI_PATH === entry) delete process.env.CODEX_CLI_PATH;
+      if (!previousManifest?.desktopCliPath && !disableCliPathAgent(entry)) {
+        throw new Error("Refusing to disable a modified or unmanaged desktop LaunchAgent.");
+      }
+    }
     if (!desktopApp && previousManifest?.desktopCliPath) {
       if (
         !existsSync(previousManifest.desktopCliPath.path)
