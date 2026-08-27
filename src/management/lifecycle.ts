@@ -24,7 +24,7 @@ import {
   type ShellBlockChange,
 } from "./shellRouting.js";
 import {
-  installManagedShims, restoreManagedShims, type ManagedShimChange,
+  installManagedShims, managedNodeExecutable, restoreManagedShims, type ManagedShimChange,
 } from "./shims.js";
 
 const execute = promisify(execFile);
@@ -113,7 +113,8 @@ export async function rollback(args: readonly string[]): Promise<number> {
 
     atomicSymlink(join("versions", previous), layout.current);
     atomicSymlink(join("versions", current), layout.previous);
-    const shims = installManagedShims(layout.bin, process.execPath, manifest.shimHashes);
+    const nodeExecutable = managedNodeExecutable();
+    const shims = installManagedShims(layout.bin, nodeExecutable, manifest.shimHashes);
     shimChanges = shims.changes;
 
     let desktopCliPath = targetDesktop ? manifest.desktopCliPath : undefined;
@@ -132,7 +133,7 @@ export async function rollback(args: readonly string[]): Promise<number> {
       ...base,
       activeVersion: previous,
       previousVersion: current,
-      nodeExecutable: process.execPath,
+      nodeExecutable,
       shimHashes: shims.hashes,
       ...(desktopCliPath ? { desktopCliPath } : {}),
     };

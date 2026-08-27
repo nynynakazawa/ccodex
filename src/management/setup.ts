@@ -18,7 +18,7 @@ import {
   posixManagedBlock as posixBlock,
 } from "./shellRouting.js";
 import {
-  installManagedShims, restoreManagedShims, type ManagedShimChange,
+  installManagedShims, managedNodeExecutable, restoreManagedShims, type ManagedShimChange,
 } from "./shims.js";
 import { compareSemver } from "./shimSelect.js";
 import {
@@ -378,9 +378,10 @@ export async function setup(args: readonly string[]): Promise<number> {
   let installedConfig = false;
   try {
     const previous = activate(layout, requestedVersion);
+    const nodeExecutable = managedNodeExecutable();
     const installedShims = installManagedShims(
       layout.bin,
-      process.execPath,
+      nodeExecutable,
       previousManifest?.shimHashes,
     );
     const shimHashes = installedShims.hashes;
@@ -407,7 +408,7 @@ export async function setup(args: readonly string[]): Promise<number> {
       shimHashes,
       ...(installedRemoteShim ? { remoteCodexShim: installedRemoteShim } : {}),
       ...(desktopCliPath ? { desktopCliPath } : {}),
-      nodeExecutable: process.execPath,
+      nodeExecutable,
       platformPackage: compatibility.relayPackages[runtimePlatformKey()] ?? "unsupported",
       compatibility,
       doctor: { ok: true, checkedAt: new Date().toISOString() },

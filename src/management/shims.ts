@@ -8,6 +8,14 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
 
+const DESKTOP_NODE_EXECUTABLE = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node";
+
+export function managedNodeExecutable(fallback = process.execPath): string {
+  return process.platform === "darwin" && existsSync(DESKTOP_NODE_EXECUTABLE)
+    ? DESKTOP_NODE_EXECUTABLE
+    : fallback;
+}
+
 function prelude(nodeExecutable: string): string {
   return `#!/bin/sh
 set -eu
@@ -51,12 +59,12 @@ esac
 ${current}`;
 }
 
-export const CODEX_SHIM = codexShim(process.execPath);
-export const CCODEX_SHIM = ccodexShim(process.execPath);
+export const CODEX_SHIM = codexShim(managedNodeExecutable());
+export const CCODEX_SHIM = ccodexShim(managedNodeExecutable());
 
 export type ManagedShim = "ccodex" | "codex";
 
-export function managedShim(name: ManagedShim, nodeExecutable = process.execPath): string {
+export function managedShim(name: ManagedShim, nodeExecutable = managedNodeExecutable()): string {
   return name === "ccodex" ? ccodexShim(nodeExecutable) : codexShim(nodeExecutable);
 }
 
@@ -123,7 +131,7 @@ export function repairManagedCcodexShim(
     shimHashes?: Record<string, string>;
   };
   const content = readFileSync(shim, "utf8");
-  const desired = ccodexShim(manifest.nodeExecutable ?? process.execPath);
+  const desired = ccodexShim(manifest.nodeExecutable ?? managedNodeExecutable());
   const desiredHash = sha256(desired);
   if (content === desired) {
     if (manifest.shimHashes?.ccodex !== desiredHash) {
