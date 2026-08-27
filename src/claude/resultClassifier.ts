@@ -35,7 +35,7 @@ function providerErrorInfo(providerError: string | undefined, message: string | 
   }
   const normalized = message?.toLocaleLowerCase() ?? "";
   if (/auth|oauth|unauthori[sz]ed/.test(normalized)) return "unauthorized";
-  if (/rate.?limit|billing|credit|usage.?limit/.test(normalized)) return "usageLimitExceeded";
+  if (/rate.?limit|billing|credit|usage.?limit|session.?limit/.test(normalized)) return "usageLimitExceeded";
   if (/overload/.test(normalized)) return "serverOverloaded";
   if (/model.?not.?found|invalid.?request/.test(normalized)) return "badRequest";
   return undefined;

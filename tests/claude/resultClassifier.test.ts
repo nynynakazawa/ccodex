@@ -68,4 +68,16 @@ describe("Claude result classification", () => {
       expect(classify(`${prefix} details`)).not.toHaveProperty("codexErrorInfo");
     }
   });
+
+  it("classifies session-limit failures as usage limits", () => {
+    expect(classifyClaudeResult({
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["You've hit your session limit"],
+    } as unknown as SDKResultMessage)).toMatchObject({
+      status: "failed",
+      codexErrorInfo: "usageLimitExceeded",
+    });
+  });
 });

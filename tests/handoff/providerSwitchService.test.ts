@@ -1203,6 +1203,71 @@ describe("provider switch service", () => {
     service.close();
   });
 
+  it("continues Claude-to-stock switching with a bounded transcript when Claude hits its session limit", async () => {
+    const sourceTurn = turn("limited-turn", "source answer that must survive the provider switch");
+    const source = thread("limited-public", "claude", [sourceTurn]);
+    const hidden = thread("limited-hidden", "claude", [sourceTurn]);
+    const target = thread("limited-stock-target", "openai");
+    const targetTurn = turn("limited-stock-turn", "stock answer");
+    const claude = {
+      ownsModel: (model: string) => model.startsWith("claude:"),
+      ownsThread: (id: string) => id === source.id || id === hidden.id,
+      readThread: vi.fn((id: string) => ({ thread: id === hidden.id ? hidden : source })),
+      handoffSource: vi.fn(async () => ({
+        thread: source,
+        turns: source.turns,
+        settings: {
+          model: "claude:sonnet", sandboxPolicy: { type: "readOnly" },
+          collaborationMode: { mode: "default", settings: {} },
+        },
+      })),
+      currentThreadSettings: vi.fn(() => ({
+        model: "claude:sonnet", sandboxPolicy: { type: "readOnly" },
+        collaborationMode: { mode: "default", settings: {} },
+      })),
+      forkThread: vi.fn(async () => ({ thread: hidden })),
+      compactForHandoff: vi.fn(async () => {
+        throw new Error("You've hit your session limit");
+      }),
+      summarizeHandoff: vi.fn(async () => "Claude must not be called again after the limit"),
+      discardHandoffThread: vi.fn(async () => undefined),
+      deleteThread: vi.fn(async () => ({})),
+    };
+    const starts: unknown[] = [];
+    const stock = {
+      request: vi.fn(async (method: string, params: unknown) => {
+        if (method === "thread/start") {
+          starts.push(params);
+          return { thread: target, model: "gpt-5.6-sol", modelProvider: "openai", serviceTier: "default" };
+        }
+        if (method === "turn/start") return { turn: { id: targetTurn.id } };
+        return {};
+      }),
+    };
+    const store = new HandoffStore(join(mkdtempSync(join(tmpdir(), "ccodex-switch-")), "handoffs.sqlite"));
+    const service = new CrossProviderForks(store, claude as never);
+    service.interceptSettings({ threadId: source.id, model: "gpt-5.6-sol" });
+
+    await service.switchProviderTurn({
+      threadId: source.id,
+      model: "gpt-5.6-sol",
+      input: [{ type: "text", text: "continue after Claude limit", text_elements: [] }],
+    }, {
+      ...turn("limited-compact", ""), status: "inProgress", completedAt: null, durationMs: null,
+    }, stock as never, "client", vi.fn());
+
+    expect(claude.summarizeHandoff).not.toHaveBeenCalled();
+    expect(claude.discardHandoffThread).toHaveBeenCalledWith(hidden.id);
+    expect((starts[0] as { developerInstructions?: string }).developerInstructions)
+      .toContain("source answer that must survive the provider switch");
+    expect((starts[0] as { developerInstructions?: string }).developerInstructions)
+      .toContain("usage or session limit");
+    expect(service.logical(source.id)?.epoch).toMatchObject({
+      provider: "stock", backendThreadId: target.id,
+    });
+    service.close();
+  });
+
   it("commits an already-delivered target turn after gateway restart without sending it twice", async () => {
     const sourceTurn = turn("source-turn", "source answer");
     const source = thread("public-recovery", "openai", [sourceTurn]);
