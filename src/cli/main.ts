@@ -8,6 +8,7 @@ import { publishDaemonChildRecord, withGatewayStartupFence } from "../daemon/sup
 import { publishGatewayOwner } from "../daemon/ownership.js";
 import { runDaemonCommand } from "../daemon/daemon.js";
 import { runEarlyManagementCommand, runManagementCommand } from "../management/commands.js";
+import type { GatewayServer } from "../gateway/server.js";
 
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
@@ -40,7 +41,6 @@ async function main(): Promise<number> {
     return runStdioFrontend(config, invocation.socketPath);
   }
 
-  const { startGateway } = await import("../gateway/server.js");
   let resolveStop!: () => void;
   const stopped = new Promise<void>((resolve) => { resolveStop = resolve; });
   const stop = () => resolveStop();
@@ -48,13 +48,17 @@ async function main(): Promise<number> {
   process.once("SIGTERM", stop);
   let releaseDaemonRecord: () => void = () => undefined;
   let releaseGatewayOwner: () => void = () => undefined;
-  let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
+  let gateway: GatewayServer | undefined;
   try {
     gateway = await withGatewayStartupFence(async () => {
       // The PID handshake identifies the detached child, not gateway readiness.
       // Publish it before the potentially slow stock/Claude bootstrap; the
       // daemon independently waits for and verifies public-socket ownership.
       releaseDaemonRecord = await publishDaemonChildRecord();
+      // Keep the handshake ahead of this dynamic import as well. The gateway
+      // module pulls in the provider runtimes and can take longer than the
+      // supervisor's bounded startup poll on a cold remote host.
+      const { startGateway } = await import("../gateway/server.js");
       return startGateway(
         config,
         invocation.socketPath,
