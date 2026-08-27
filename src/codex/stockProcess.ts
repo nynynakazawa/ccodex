@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { codexLaunchCommand } from "./launch.js";
 import type { HybridConfig } from "../config/config.js";
 import type { Logger } from "../observability/logger.js";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 export interface StockProcess {
   readonly child: ChildProcess;
@@ -50,12 +51,11 @@ export async function startStockProcess(
 
   const args = [...baseArgs, "--listen", `unix://${socketPath}`];
   const launch = codexLaunchCommand(config.realCodex, args);
+  const env = ccodexChildEnvironment();
+  delete env.CODEX_CLI_PATH;
+  env.CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED = "1";
   const child = spawn(launch.command, launch.args, {
-    env: {
-      ...process.env,
-      CODEX_CLI_PATH: undefined,
-      CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: "1",
-    },
+    env,
     stdio: ["ignore", "ignore", "pipe"],
   });
   let stopping = false;

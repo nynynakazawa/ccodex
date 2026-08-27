@@ -26,11 +26,13 @@ import {
 import {
   installManagedShims, managedNodeExecutable, restoreManagedShims, type ManagedShimChange,
 } from "./shims.js";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 const execute = promisify(execFile);
 
 async function registryVersion(channel: string): Promise<string> {
   const { stdout } = await execute("npm", ["view", "@gkorepanov/ccodex", `dist-tags.${channel}`, "--json"], {
+    env: ccodexChildEnvironment(),
     timeout: 30_000,
     maxBuffer: 128 * 1024,
   });
@@ -93,7 +95,9 @@ export async function rollback(args: readonly string[]): Promise<number> {
   const current = manifest.activeVersion;
   if (!existsSync(join(layout.versions, previous))) throw new Error(`Previous CCodex ${previous} is missing.`);
   const desktopWasActive = process.platform === "darwin" && Boolean(manifest.desktopCliPath);
-  const targetDesktop = process.platform === "darwin" && supportsDesktopApp(layout, previous);
+  // Do not re-enable the desktop hook while rolling back an IAB-safe install.
+  // The hook is opt-in and is carried across rollback only when it was active.
+  const targetDesktop = desktopWasActive && supportsDesktopApp(layout, previous);
   let shellChanges: ShellBlockChange[] = [];
   let removedDesktop = false;
   let installedDesktop: InstallManifest["desktopCliPath"];

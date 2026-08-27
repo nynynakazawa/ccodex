@@ -11,6 +11,10 @@ import { runEarlyManagementCommand, runManagementCommand } from "../management/c
 import type { GatewayServer } from "../gateway/server.js";
 
 async function main(): Promise<number> {
+  // The managed shell shim uses this marker only while deciding whether it is
+  // being invoked recursively. Once the JavaScript entrypoint is running it
+  // must not leak into any gateway/provider child process.
+  delete process.env.CCODEX_SHIM_ACTIVE;
   const args = process.argv.slice(2);
   const earlyManagement = await runEarlyManagementCommand(args);
   if (earlyManagement !== undefined) return earlyManagement;

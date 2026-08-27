@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import type { RemoteControlStatusChangedNotification } from "../codex/generated/v2/RemoteControlStatusChangedNotification.js";
 import type { Logger } from "../observability/logger.js";
 import type { RemoteControlHub } from "./remoteControlHub.js";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 const START_TIMEOUT_MS = 10_000;
 const require = createRequire(import.meta.url);
@@ -56,7 +57,7 @@ export async function startRemoteRelay(
 ): Promise<RemoteRelay> {
   const binary = relayBinary();
   if (!existsSync(binary)) throw new Error(`CCodex remote-control relay binary was not found: ${binary}`);
-  const env = { ...process.env };
+  const env = ccodexChildEnvironment();
   delete env.CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED;
   const child = spawn(binary, ["--socket", socketPath], { env, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";

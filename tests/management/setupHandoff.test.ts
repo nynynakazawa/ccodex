@@ -41,6 +41,16 @@ describe("cross-version setup handoff", () => {
     expect(existsSync(installLayout().current)).toBe(false);
   });
 
+  it("passes the desktop integration opt-in through a newer setup handoff", async () => {
+    const { stage, log } = fixture("99.0.0");
+    expect(await setup(["--desktop-app", "--staged", stage, "--version", "99.0.0"])).toBe(0);
+    if (process.platform === "darwin") {
+      expect(readFileSync(log, "utf8").trim()).toBe(`setup --staged ${stage} --version 99.0.0 --desktop-app`);
+    } else {
+      expect(readFileSync(log, "utf8").trim()).toBe(`setup --staged ${stage} --version 99.0.0`);
+    }
+  });
+
   it("returns a staged setup failure without activating anything", async () => {
     const { stage } = fixture("99.0.0", 7);
     expect(await setup(["--staged", stage, "--version", "99.0.0"])).toBe(7);

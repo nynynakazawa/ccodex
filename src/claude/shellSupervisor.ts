@@ -1,5 +1,6 @@
 import { writeSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 type ShellSpec = {
   readonly shell: string;
@@ -38,7 +39,7 @@ const start = () => {
   started = true;
   const command = spawn(spec.shell, ["-lc", spec.command], {
     cwd: spec.cwd,
-    env: process.env,
+    env: ccodexChildEnvironment(),
     stdio: ["ignore", "inherit", "inherit"],
   });
   command.once("error", (error) => {

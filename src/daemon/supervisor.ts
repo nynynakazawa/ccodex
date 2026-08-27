@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 const CHILD_PID_FILE = "CODEX_HYBRID_DAEMON_PID_FILE";
 const CHILD_TOKEN = "CODEX_HYBRID_DAEMON_TOKEN";
@@ -198,7 +199,7 @@ export async function spawnDetachedGateway(options: {
   if (options.remoteControlEnabled) args.push("--remote-control");
   args.push("--listen", "unix://");
   const env = {
-    ...process.env,
+    ...ccodexChildEnvironment(),
     [CHILD_PID_FILE]: options.pidFile,
     [CHILD_TOKEN]: token,
     ...(options.remoteControlEnabled ? {} : { [REMOTE_CONTROL_DISABLED]: "1" }),

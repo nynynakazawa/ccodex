@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 function refuseManagedEntrypoint(command: string): void {
   if (!existsSync(command)) return;
@@ -21,8 +22,7 @@ function refuseManagedEntrypoint(command: string): void {
 
 export function delegate(command: string, args: readonly string[]): Promise<number> {
   refuseManagedEntrypoint(command);
-  const env = { ...process.env };
-  delete env.CCODEX_SHIM_ACTIVE;
+  const env = ccodexChildEnvironment();
   delete env.CODEX_CLI_PATH;
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {

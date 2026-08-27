@@ -56,6 +56,13 @@ describe("managed shell routing block", () => {
     else expect(fishManagedBlock(install)).not.toContain("CODEX_CLI_PATH");
   });
 
+  it("provides a native-App-safe routing block without CODEX_CLI_PATH", () => {
+    const install = layout();
+    const block = legacyPosixManagedBlock(install);
+    expect(block).toContain(`export PATH="${install.bin}:$PATH"`);
+    expect(block).not.toContain("CODEX_CLI_PATH");
+  });
+
   it("migrates the exact legacy block and can transactionally restore it", () => {
     const install = layout();
     mkdirSync(install.home, { recursive: true });

@@ -24,6 +24,7 @@ import { readInstallManifest } from "./setup.js";
 import {
   probeClaudeAvailability, probeCodexAvailability, type ProviderAvailability,
 } from "../runtime/providerAvailability.js";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 const execute = promisify(execFile);
 
@@ -58,7 +59,11 @@ function hasVersion(output: string, expected: string): boolean {
 }
 
 async function output(command: string, args: readonly string[]): Promise<string> {
-  const result = await execute(command, args, { timeout: 10_000, maxBuffer: 128 * 1024 });
+  const result = await execute(command, args, {
+    env: ccodexChildEnvironment(),
+    timeout: 10_000,
+    maxBuffer: 128 * 1024,
+  });
   return `${result.stdout}${result.stderr}`.trim();
 }
 
@@ -121,6 +126,15 @@ function hashFile(path: string): string {
 async function desktopChecks(layout: ReturnType<typeof installLayout>): Promise<DoctorCheck[]> {
   const checks: DoctorCheck[] = [];
   const manifest = readInstallManifest(layout);
+  if (!manifest?.desktopCliPath) {
+    checks.push({
+      id: "desktop-integration",
+      status: "ok",
+      detected: "disabled; native Codex App browser route preserved",
+      expected: "disabled unless explicitly enabled with ccodex setup --desktop-app",
+    });
+    return checks;
+  }
   const entry = join(layout.bin, "codex");
   const expectedHash = manifest?.shimHashes.codex;
   const entryOk = existsSync(entry) && expectedHash !== undefined && hashFile(entry) === expectedHash;
@@ -169,7 +183,11 @@ async function deepChecks(config: HybridConfig): Promise<DoctorCheck[]> {
 
   const layout = installLayout();
   try {
-    const { stdout } = await execute(process.env.SHELL ?? "/bin/sh", ["-lc", "command -v codex"], { timeout: 10_000, maxBuffer: 64 * 1024 });
+    const { stdout } = await execute(process.env.SHELL ?? "/bin/sh", ["-lc", "command -v codex"], {
+      env: ccodexChildEnvironment(),
+      timeout: 10_000,
+      maxBuffer: 64 * 1024,
+    });
     const detected = stdout.trim().split("\n").at(-1) ?? "";
     checks.push(check("shell-routing", detected === join(layout.bin, "codex"), detected || "not found", join(layout.bin, "codex"), "ccodex setup --repair"));
   } catch (error) {

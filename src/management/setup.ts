@@ -27,6 +27,7 @@ import {
 import {
   installCliPathAgent, uninstallCliPathAgent, type CliPathAgentInstall,
 } from "../desktop/launchAgent.js";
+import { ccodexChildEnvironment } from "../runtime/environment.js";
 
 const execute = promisify(execFile);
 
@@ -62,7 +63,11 @@ async function installClaudeStack(packageRoot: string): Promise<void> {
   const script = join(packageRoot, "scripts", "install-claude-stack.sh");
   if (!existsSync(script)) return;
   try {
-    const { stdout } = await execute("sh", [script], { timeout: 60_000, maxBuffer: 512 * 1024 });
+    const { stdout } = await execute("sh", [script], {
+      env: ccodexChildEnvironment(),
+      timeout: 60_000,
+      maxBuffer: 512 * 1024,
+    });
     process.stdout.write(stdout);
   } catch (error) {
     process.stderr.write(`CCodex setup warning: Claude delegation stack install failed: ${String(error)}\n`);
@@ -73,6 +78,7 @@ async function npmStage(destination: string, version = packageVersion()): Promis
   const main = process.env.CCODEX_PACKAGE_SPEC ?? `@gkorepanov/ccodex@${version}`;
   const specs = [main, ...(process.env.CCODEX_RELAY_PACKAGE_SPEC ? [process.env.CCODEX_RELAY_PACKAGE_SPEC] : [])];
   await execute("npm", ["install", "--prefix", destination, "--include=optional", "--ignore-scripts", "--save=false", ...specs], {
+    env: ccodexChildEnvironment(),
     timeout: 20 * 60_000,
     maxBuffer: 2 * 1024 * 1024,
   });
@@ -80,11 +86,20 @@ async function npmStage(destination: string, version = packageVersion()): Promis
 
 const stagedCli = (staged: string) => join(staged, "node_modules", ".bin", "ccodex");
 
-function handOffSetup(staged: string, version: string, layout: InstallLayout): Promise<number> {
+function handOffSetup(
+  staged: string,
+  version: string,
+  layout: InstallLayout,
+  desktopApp: boolean,
+): Promise<number> {
   const command = stagedCli(staged);
   if (!existsSync(command)) throw new Error(`Staged CCodex executable is missing: ${command}`);
-  const child = spawn(command, ["setup", "--staged", staged, "--version", version], {
-    env: { ...process.env, CCODEX_HOME: layout.home },
+  const args = ["setup", "--staged", staged, "--version", version];
+  if (desktopApp) args.push("--desktop-app");
+  const env = ccodexChildEnvironment();
+  env.CCODEX_HOME = layout.home;
+  const child = spawn(command, args, {
+    env,
     stdio: "inherit",
   });
   return new Promise((resolveExit, reject) => {
@@ -100,8 +115,11 @@ async function stagedDoctor(staged: string, layout: InstallLayout): Promise<void
   const command = stagedCli(staged);
   if (!existsSync(command)) throw new Error(`Staged CCodex executable is missing: ${command}`);
   try {
+    const env = ccodexChildEnvironment();
+    env.CCODEX_HOME = layout.home;
+    env.CCODEX_DATA_DIR = layout.state;
     const { stdout } = await execute(command, ["doctor", "--json"], {
-      env: { ...process.env, CCODEX_HOME: layout.home, CCODEX_DATA_DIR: layout.state },
+      env,
       timeout: 30_000,
       maxBuffer: 512 * 1024,
     });
@@ -132,8 +150,11 @@ async function startupSmoke(staged: string, layout: InstallLayout): Promise<void
   const socket = join(layout.staging, `smoke-${process.pid}.sock`);
   rmSync(socket, { force: true });
   const detached = process.platform !== "win32";
+  const env = ccodexChildEnvironment();
+  env.CCODEX_HOME = layout.home;
+  env.CCODEX_DATA_DIR = layout.state;
   const child = spawn(command, ["app-server", "--listen", `unix://${socket}`], {
-    env: { ...process.env, CCODEX_HOME: layout.home, CCODEX_DATA_DIR: layout.state },
+    env,
     detached,
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -224,16 +245,16 @@ function installManagedBlock(
   return { path, ...(existed ? { content: existing } : {}), mode };
 }
 
-function installShellPaths(layout: InstallLayout): ShellRouting {
+function installShellPaths(layout: InstallLayout, desktopApp: boolean): ShellRouting {
   const home = homedir();
-  const shellBlock = posixBlock(layout);
-  const oldShellBlock = legacyPosixBlock(layout);
+  const shellBlock = desktopApp ? posixBlock(layout) : legacyPosixBlock(layout);
+  const oldShellBlock = desktopApp ? legacyPosixBlock(layout) : posixBlock(layout);
   const bashLogin = existsSync(join(home, ".bash_profile")) ? join(home, ".bash_profile") : join(home, ".profile");
   const files = [bashLogin, join(home, ".bashrc"), join(home, ".zprofile"), join(home, ".zshrc")];
   for (const path of files) validateManagedBlock(path, shellBlock, oldShellBlock);
   const fish = join(home, ".config", "fish", "config.fish");
-  const fishConfigBlock = fishBlock(layout);
-  const oldFishConfigBlock = oldFishBlock(layout);
+  const fishConfigBlock = desktopApp ? fishBlock(layout) : oldFishBlock(layout);
+  const oldFishConfigBlock = desktopApp ? oldFishBlock(layout) : fishBlock(layout);
   validateManagedBlock(fish, fishConfigBlock, oldFishConfigBlock);
   const legacyFish = join(home, ".config", "fish", "conf.d", "ccodex.fish");
   const legacyFishFileBlock = `# Managed by CCodex.\nfish_add_path --prepend "${layout.bin}"\n`;
@@ -277,7 +298,11 @@ function removeFirstInstallRouting(
 async function verifyShellPaths(layout: InstallLayout): Promise<void> {
   const configured = process.env.SHELL;
   const shell = configured && ["bash", "zsh", "fish"].includes(basename(configured)) ? configured : "/bin/sh";
-  const { stdout } = await execute(shell, ["-lc", "command -v codex"], { timeout: 10_000, maxBuffer: 64 * 1024 });
+  const { stdout } = await execute(shell, ["-lc", "command -v codex"], {
+    env: ccodexChildEnvironment(),
+    timeout: 10_000,
+    maxBuffer: 64 * 1024,
+  });
   if (stdout.trim() !== join(layout.bin, "codex")) {
     throw new Error(`${shell} resolves codex to '${stdout.trim()}', expected '${join(layout.bin, "codex")}'`);
   }
@@ -324,10 +349,11 @@ export async function setup(args: readonly string[]): Promise<number> {
   const supplied = stagedIndex >= 0 ? args[stagedIndex + 1] : undefined;
   const versionIndex = args.indexOf("--version");
   const requestedVersion = versionIndex >= 0 ? args[versionIndex + 1] : packageVersion();
+  const desktopApp = process.platform === "darwin" && args.includes("--desktop-app");
   const valued = new Set([stagedIndex + 1, versionIndex + 1]);
-  const unexpected = args.filter((arg, index) => !valued.has(index) && !["--repair", "--staged", "--version"].includes(arg));
+  const unexpected = args.filter((arg, index) => !valued.has(index) && !["--desktop-app", "--repair", "--staged", "--version"].includes(arg));
   if (unexpected.length > 0 || (stagedIndex >= 0 && !supplied) || !requestedVersion) {
-    throw new Error("Usage: ccodex setup [--repair] [--staged PATH] [--version VERSION]");
+    throw new Error("Usage: ccodex setup [--desktop-app] [--repair] [--staged PATH] [--version VERSION]");
   }
 
   const layout = installLayout();
@@ -345,7 +371,7 @@ export async function setup(args: readonly string[]): Promise<number> {
   }
   if (compareSemver(requestedVersion, packageVersion()) > 0) {
     try {
-      return await handOffSetup(staged, requestedVersion, layout);
+      return await handOffSetup(staged, requestedVersion, layout, desktopApp);
     } finally {
       if (!repairExisting && !supplied) rmSync(staged, { recursive: true, force: true });
     }
@@ -374,9 +400,22 @@ export async function setup(args: readonly string[]): Promise<number> {
   let installedShimChanges: readonly ManagedShimChange[] = [];
   let installedRemoteShim: RemoteCodexShim | undefined;
   let installedDesktopHook: CliPathAgentInstall | undefined;
+  let removedDesktopHook: CliPathAgentInstall | undefined;
   const configPath = join(layout.home, "config.toml");
   let installedConfig = false;
   try {
+    if (!desktopApp && previousManifest?.desktopCliPath) {
+      if (
+        !existsSync(previousManifest.desktopCliPath.path)
+        || hashFile(previousManifest.desktopCliPath.path) !== previousManifest.desktopCliPath.contentHash
+      ) {
+        throw new Error("Refusing to disable a modified or unmanaged desktop LaunchAgent.");
+      }
+      if (!uninstallCliPathAgent(previousManifest.desktopCliPath)) {
+        throw new Error("Refusing to disable the desktop LaunchAgent after its environment changed independently.");
+      }
+      removedDesktopHook = previousManifest.desktopCliPath;
+    }
     const previous = activate(layout, requestedVersion);
     const nodeExecutable = managedNodeExecutable();
     const installedShims = installManagedShims(
@@ -386,13 +425,13 @@ export async function setup(args: readonly string[]): Promise<number> {
     );
     const shimHashes = installedShims.hashes;
     installedShimChanges = installedShims.changes;
-    const shellRouting = installShellPaths(layout);
+    const shellRouting = installShellPaths(layout, desktopApp);
     installedShellChanges = shellRouting.changed;
     await verifyShellPaths(layout);
     installedRemoteShim = installRemoteCodexShim(layout, previousManifest?.remoteCodexShim);
     delegateCodex = relocatedDelegate(installedRemoteShim, delegateCodex);
     installedConfig = installInitialConfig(layout);
-    const desktopCliPath = process.platform === "darwin"
+    const desktopCliPath = process.platform === "darwin" && desktopApp
       ? installCliPathAgent(join(layout.bin, "codex"), previousManifest?.desktopCliPath)
       : undefined;
     installedDesktopHook = desktopCliPath;
@@ -438,6 +477,13 @@ export async function setup(args: readonly string[]): Promise<number> {
         } else {
           uninstallCliPathAgent(installedDesktopHook);
         }
+      } catch (desktopError) {
+        process.stderr.write(`CCodex rollback could not restore the desktop hook: ${String(desktopError)}\n`);
+      }
+    }
+    if (removedDesktopHook) {
+      try {
+        installCliPathAgent(removedDesktopHook.entryShimPath, removedDesktopHook);
       } catch (desktopError) {
         process.stderr.write(`CCodex rollback could not restore the desktop hook: ${String(desktopError)}\n`);
       }
