@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { nativeDesktopCodexPath, preserveNativeBrowserCliPath } from "../../src/desktop/nativeBrowserCli.js";
+import {
+  nativeBrowserCodexPath,
+  nativeDesktopCodexPath,
+  preserveNativeBrowserCliPath,
+} from "../../src/desktop/nativeBrowserCli.js";
 import type { RpcRequest } from "../../src/protocol/envelopes.js";
 
 const customCli = "/Users/example/.ccodex/bin/codex";
@@ -45,6 +49,20 @@ describe("native Desktop Browser CLI routing", () => {
       "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
       (path) => path === nativeCli,
     )).toBe(nativeCli);
+  });
+
+  it("resolves the native CLI only for the trusted Browser child environment", () => {
+    const trusted = {
+      NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S: "trusted-hash",
+      NODE_REPL_NODE_PATH: "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+      CODEX_CLI_PATH: customCli,
+    };
+
+    expect(nativeBrowserCodexPath(trusted, (path) => path === nativeCli)).toBe(nativeCli);
+    expect(nativeBrowserCodexPath({ ...trusted, NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S: "" },
+      (path) => path === nativeCli)).toBeUndefined();
+    expect(nativeBrowserCodexPath({ ...trusted, NODE_REPL_NODE_PATH: undefined },
+      (path) => path === nativeCli)).toBeUndefined();
   });
 
   it.each(["thread/start", "thread/resume", "thread/fork"])(

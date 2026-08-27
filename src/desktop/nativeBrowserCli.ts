@@ -6,6 +6,7 @@ const NATIVE_BROWSER_METHODS = new Set(["thread/start", "thread/resume", "thread
 const CONFIG_WRITE_METHODS = new Set(["config/value/write", "config/batchWrite"]);
 const NODE_REPL_CONFIG_KEY = "mcp_servers.node_repl";
 const TRUSTED_BROWSER_HASHES_KEY = "NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S";
+const NODE_REPL_NODE_PATH_KEY = "NODE_REPL_NODE_PATH";
 const CODEX_CLI_PATH_KEY = "CODEX_CLI_PATH";
 
 type JsonObject = Record<string, unknown>;
@@ -32,6 +33,21 @@ export function nativeDesktopCodexPath(
     directory = dirname(directory);
   }
   return undefined;
+}
+
+/**
+ * Resolve the signed Codex binary for a CLI child launched by the Desktop
+ * Browser's trusted node_repl environment. The Desktop app keeps its CCodex
+ * override in the parent environment so Claude models remain available; this
+ * boundary prevents that override from leaking into the Browser child.
+ */
+export function nativeBrowserCodexPath(
+  source: NodeJS.ProcessEnv = process.env,
+  pathExists: (path: string) => boolean = existsSync,
+): string | undefined {
+  if (typeof source[TRUSTED_BROWSER_HASHES_KEY] !== "string"
+    || source[TRUSTED_BROWSER_HASHES_KEY].length === 0) return undefined;
+  return nativeDesktopCodexPath(source[NODE_REPL_NODE_PATH_KEY], pathExists);
 }
 
 export function preserveNativeBrowserCliPath(

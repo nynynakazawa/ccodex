@@ -9,8 +9,11 @@ import { publishGatewayOwner } from "../daemon/ownership.js";
 import { runDaemonCommand } from "../daemon/daemon.js";
 import { runEarlyManagementCommand, runManagementCommand } from "../management/commands.js";
 import type { GatewayServer } from "../gateway/server.js";
+import { nativeBrowserCodexPath } from "../desktop/nativeBrowserCli.js";
 
 async function main(): Promise<number> {
+  const nativeBrowser = nativeBrowserCodexPath();
+  if (nativeBrowser) return delegate(nativeBrowser, process.argv.slice(2));
   // The managed shell shim uses this marker only while deciding whether it is
   // being invoked recursively. Once the JavaScript entrypoint is running it
   // must not leak into any gateway/provider child process.
