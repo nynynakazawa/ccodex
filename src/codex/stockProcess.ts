@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { dirname, extname, join } from "node:path";
+import { dirname, join } from "node:path";
+import { codexLaunchCommand } from "./launch.js";
 import type { HybridConfig } from "../config/config.js";
 import type { Logger } from "../observability/logger.js";
 
@@ -8,20 +9,6 @@ export interface StockProcess {
   readonly child: ChildProcess;
   readonly socketPath: string;
   stop(): Promise<void>;
-}
-
-export function codexLaunchCommand(
-  realCodex: string,
-  args: readonly string[],
-): { readonly command: string; readonly args: readonly string[] } {
-  // The pinned Codex entrypoint is JavaScript with a `#!/usr/bin/env node`
-  // shebang. Spawning it directly lets PATH choose Volta's unsigned Node,
-  // which breaks native-pipe ancestry checks in the desktop app. Keep native
-  // executables untouched and invoke script entrypoints with our own runtime.
-  if (process.platform !== "win32" && [".cjs", ".js", ".mjs"].includes(extname(realCodex).toLowerCase())) {
-    return { command: process.execPath, args: [realCodex, ...args] };
-  }
-  return { command: realCodex, args: [...args] };
 }
 
 function processTree(root: number): number[] {

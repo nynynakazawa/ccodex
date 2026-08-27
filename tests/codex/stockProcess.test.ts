@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codexLaunchCommand } from "../../src/codex/stockProcess.js";
+import { codexLaunchCommand } from "../../src/codex/launch.js";
 
 describe("stock Codex launch", () => {
   it("invokes JavaScript entrypoints with the current runtime", () => {

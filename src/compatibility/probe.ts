@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { HybridConfig } from "../config/config.js";
 import type { Logger } from "../observability/logger.js";
+import { codexLaunchCommand } from "../codex/launch.js";
 
 const execute = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -28,7 +29,8 @@ export function compatibilityManifest(): CompatibilityManifest {
 }
 
 export async function executableVersion(command: string): Promise<string> {
-  const { stdout, stderr } = await execute(command, ["--version"], { timeout: 5_000, maxBuffer: 64 * 1024 });
+  const launch = codexLaunchCommand(command, ["--version"]);
+  const { stdout, stderr } = await execute(launch.command, launch.args, { timeout: 5_000, maxBuffer: 64 * 1024 });
   return `${stdout}${stderr}`.trim();
 }
 

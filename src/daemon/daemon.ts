@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { HybridConfig } from "../config/config.js";
 import type { DaemonCommand } from "../cli/args.js";
+import { codexLaunchCommand } from "../codex/launch.js";
 import { probeAppServer, type ProbeInfo } from "./probe.js";
 import {
   type PidRecord,
@@ -61,7 +62,8 @@ function paths(config: HybridConfig, wrapperPath: string): DaemonPaths {
 }
 
 async function stockVersion(realCodex: string): Promise<string> {
-  const { stdout } = await execFileAsync(realCodex, ["--version"], {
+  const launch = codexLaunchCommand(realCodex, ["--version"]);
+  const { stdout } = await execFileAsync(launch.command, launch.args, {
     env: { ...process.env, CODEX_CLI_PATH: undefined },
   });
   const version = stdout.trim().split(/\s+/u)[1];

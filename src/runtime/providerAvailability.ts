@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { HybridConfig } from "../config/config.js";
+import { codexLaunchCommand } from "../codex/launch.js";
 
 const execute = promisify(execFile);
 
@@ -43,7 +44,8 @@ async function probe(
   authenticated: (output: string) => boolean,
 ): Promise<ProviderAvailability> {
   try {
-    const { stdout, stderr } = await execute(command, [...args], { timeout: 10_000, maxBuffer: 128 * 1024 });
+    const launch = codexLaunchCommand(command, args);
+    const { stdout, stderr } = await execute(launch.command, launch.args, { timeout: 10_000, maxBuffer: 128 * 1024 });
     const detail = `${stdout}${stderr}`.trim();
     return authenticated(detail)
       ? { provider, state: "ready", ...(detail ? { detail } : {}) }
