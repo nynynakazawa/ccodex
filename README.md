@@ -147,17 +147,18 @@ Codex App**, however, launches its bundled `codex app-server` directly and ignor
 `PATH`, so ccodex never sees it and no `claude:*` models appear. CCodex keeps that path
 separate by default: `ccodex setup` configures terminal/SSH routing while leaving the
 signed App's native app-server and browser route untouched. This is important because
-the App's browser bridge authenticates its native peer; pointing `CODEX_CLI_PATH` at an
-unsigned CCodex shim can make the IAB unavailable. The signed `.app` bundle is never
-modified (so Sparkle auto-updates keep working):
+the App's browser bridge authenticates its native peer. When desktop integration is
+enabled, CCodex keeps the App gateway override while restoring the Browser node_repl's
+internal `CODEX_CLI_PATH` to the signed Codex binary from the same `.app` bundle. The
+signed `.app` bundle is never modified (so Sparkle auto-updates keep working):
 
 - `ccodex setup --desktop-app` explicitly points the App at ccodex via
   `CODEX_CLI_PATH=~/.ccodex/bin/codex` — it runs `launchctl setenv` for the live
   session, installs a one-shot login LaunchAgent (`dev.ccodex.codex-cli-path`) so the GUI
   session re-publishes it on every login/reboot, and exports it in the managed shell
-  blocks for terminal-launched instances. This opt-in mode is for using Claude models
-  inside the App and may conflict with the App's native IAB policy attestation; choose
-  it only when that trade-off is acceptable. **Fully quit the Codex App (`Cmd+Q`) and relaunch it**
+  blocks for terminal-launched instances. Browser-specific thread configuration keeps
+  using the signed bundled Codex CLI, so Claude model discovery and the native IAB can
+  coexist. **Fully quit the Codex App (`Cmd+Q`) and relaunch it**
   (or log out and back in) so it picks up the variable.
 - Plain `ccodex setup` and `ccodex setup --repair` remove an existing CCodex desktop
   hook and restore the native App route. **Fully quit the Codex App (`Cmd+Q`) and relaunch it**

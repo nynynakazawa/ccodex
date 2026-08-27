@@ -37,6 +37,7 @@ import type { ClaudeService } from "../claude/service.js";
 import { connectStock } from "../codex/stockConnection.js";
 import type { Logger } from "../observability/logger.js";
 import { isRequest, isResponse, parseRpcMessage } from "../protocol/envelopes.js";
+import { preserveNativeBrowserCliPath } from "../desktop/nativeBrowserCli.js";
 import { RpcError, rpcCodexErrorInfo, rpcError } from "../protocol/errors.js";
 import { mergedModelList } from "./modelList.js";
 import { providerSkillsList } from "./skillList.js";
@@ -726,7 +727,11 @@ export function attachClientConnection(
 
   client.on("message", async (data, isBinary) => {
     recorder.frame(connectionId, "client_to_gateway", data, isBinary);
-    const message = isBinary ? undefined : parseRpcMessage(data);
+    const parsed = isBinary ? undefined : parseRpcMessage(data);
+    const message = parsed ? preserveNativeBrowserCliPath(parsed) : undefined;
+    if (parsed && message && message !== parsed && "method" in message) {
+      logger.info("desktop.browser.native-cli-preserved", { connectionId, method: message.method });
+    }
     const internalServerRequestId = message && isResponse(message)
       ? serverRequestIds.internalId(message.id)
       : undefined;
