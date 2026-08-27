@@ -319,7 +319,8 @@ export function attachClientConnection(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!message.includes("includeTurns is unavailable")
-        && !message.includes("ephemeral threads do not support includeTurns")) throw error;
+        && !message.includes("ephemeral threads do not support includeTurns")
+        && !message.includes("paginated threads do not support thread/read(includeTurns=true)")) throw error;
       response = logical
         ? (await handoffs.requestLogical("thread/read", { threadId, includeTurns: false }, stockRpc)).result as ThreadReadResponse
         : await stockRpc.request("thread/read", { threadId, includeTurns: false }) as ThreadReadResponse;
