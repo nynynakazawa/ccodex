@@ -71,13 +71,44 @@ EOF
 
 printf 'appended [mcp_servers.codex_app] to %s\n' "$CONFIG"
 
-if command -v codex >/dev/null 2>&1; then
+# Verify with a *stock* codex. Never `codex` from PATH: after `ccodex setup`
+# that name resolves to the CCodex shim, whose doctor output is not the stock
+# one, and the check would report a failure that isn't there.
+find_stock_codex() {
+	for app in /Applications/ChatGPT.app /Applications/Codex.app; do
+		if [ -x "$app/Contents/Resources/codex" ]; then
+			printf '%s\n' "$app/Contents/Resources/codex"
+			return 0
+		fi
+	done
+	for c in "${CCODEX_HOME:-$HOME/.ccodex}"/versions/*/node_modules/@openai/codex-darwin-arm64/vendor/*/bin/codex; do
+		if [ -x "$c" ]; then
+			printf '%s\n' "$c"
+			return 0
+		fi
+	done
+	return 1
+}
+
+if STOCK_CODEX=$(find_stock_codex); then
 	printf '\nverifying with the app-style partial override...\n'
-	if codex -c 'mcp_servers.codex_app.enabled_tools=["fork_thread"]' doctor 2>&1 |
-		grep -qE '^[[:space:]]*.[[:space:]]*config[[:space:]]+loaded'; then
+	# Match on the words only. The status glyph is multi-byte, and `.` in a C
+	# locale matches one byte, so anchoring on it silently never matches.
+	report=$("$STOCK_CODEX" -c 'mcp_servers.codex_app.enabled_tools=["fork_thread"]' doctor 2>&1 || true)
+	if printf '%s\n' "$report" | grep -q 'could not be loaded'; then
+		ok=0
+	elif printf '%s\n' "$report" | grep -qE 'config[[:space:]]+loaded'; then
+		ok=1
+	else
+		ok=0
+	fi
+	if [ "$ok" -eq 1 ]; then
 		printf 'config loads with the partial override: OK\n'
 	else
-		printf 'config still does not load — see: codex doctor\n' >&2
+		printf 'config still does not load. Run for detail:\n' >&2
+		printf '  %s doctor\n' "$STOCK_CODEX" >&2
 		exit 1
 	fi
+else
+	printf '\nno stock codex binary found; skipping verification\n'
 fi
