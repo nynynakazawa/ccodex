@@ -24,6 +24,24 @@ curl -fsSL https://github.com/gkorepanov/ccodex/releases/latest/download/install
 > sponsored, or endorsed by OpenAI or Anthropic. *Codex*, *Claude*, and related marks
 > belong to their respective owners.
 
+> [!IMPORTANT]
+> **This is a fork.** It carries two fixes on top of upstream 0.4.18, both found
+> while getting CCodex working alongside the Codex desktop app on macOS 26:
+>
+> 1. `invalid transport in mcp_servers.codex_app` — the desktop app cannot resume
+>    any past chat. Fixed by config; see
+>    [`local-setup/SETUP.ja.md`](local-setup/SETUP.ja.md).
+> 2. `paginated threads do not support thread/read(includeTurns=true)` — threads
+>    with paginated history cannot be opened. Fixed in `src/`, with a patch for
+>    npm-installed `dist/` in [`local-setup/patches/`](local-setup/patches).
+>
+> Reproduction steps, the reasoning behind each fix, and the pitfalls hit along
+> the way (including a `launchctl submit` repair script that looped forever and
+> mimicked the same symptom) are in
+> [`local-setup/SETUP.ja.md`](local-setup/SETUP.ja.md) — Japanese.
+>
+> Upstream: [gkorepanov/ccodex](https://github.com/gkorepanov/ccodex).
+
 ---
 
 ## Why

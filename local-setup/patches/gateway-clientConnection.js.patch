@@ -1,0 +1,19 @@
+--- a/dist/gateway/clientConnection.js
++++ b/dist/gateway/clientConnection.js
+@@ -218,7 +218,8 @@
+         catch (error) {
+             const message = error instanceof Error ? error.message : String(error);
+             if (!message.includes("includeTurns is unavailable")
+-                && !message.includes("ephemeral threads do not support includeTurns"))
++                && !message.includes("ephemeral threads do not support includeTurns")
++                && !message.includes("paginated threads do not support thread/read(includeTurns=true)"))
+                 throw error;
+             response = logical
+                 ? (await handoffs.requestLogical("thread/read", { threadId, includeTurns: false }, stockRpc)).result
+@@ -1493,4 +1494,4 @@
+     });
+     return { closed };
+ }
+-//# sourceMappingURL=clientConnection.js.map
+\ No newline at end of file
++//# sourceMappingURL=clientConnection.js.map

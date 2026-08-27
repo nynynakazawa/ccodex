@@ -32,3 +32,4 @@ lab/apple-container/.build/
 !assets/ccodex/goals/continuation.md
 !skills/**/*.md
 !agents/*.md
+!local-setup/**/*.md

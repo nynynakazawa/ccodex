@@ -1,0 +1,219 @@
+--- a/dist/handoff/service.js
++++ b/dist/handoff/service.js
+@@ -183,6 +183,91 @@
+         nextCursor: offset + data.length < ordered.length ? `hyb-overlay-item:${offset + data.length}` : null,
+         backwardsCursor: data.length > 0 ? `hyb-overlay-item:${Math.max(0, offset - limit)}` : null,
+     };
++}
++const STOCK_HISTORY_PAGE_LIMIT = 100;
++const MAX_STOCK_HISTORY_PAGES = 10_000;
++function errorMessage(error) {
++    return error instanceof Error ? error.message : String(error);
++}
++function isPaginatedThreadReadError(error) {
++    return /paginated threads do not support thread\/read\(includeTurns=true\)/iu.test(errorMessage(error));
++}
++async function listStockThreadTurns(stock, threadId) {
++    const turns = [];
++    let cursor = null;
++    for (let pageNumber = 0; ; pageNumber += 1) {
++        const params = {
++            threadId,
++            limit: STOCK_HISTORY_PAGE_LIMIT,
++            sortDirection: "asc",
++            itemsView: "summary",
++            ...(cursor !== null ? { cursor } : {}),
++        };
++        const page = await stock.request("thread/turns/list", params);
++        if (!page || !Array.isArray(page.data))
++            throw new Error("Stock thread/turns/list returned an invalid page.");
++        turns.push(...page.data);
++        const nextCursor = page.nextCursor ?? null;
++        if (nextCursor === null)
++            break;
++        if (nextCursor === cursor)
++            throw new Error("Stock thread/turns/list returned a repeated cursor.");
++        if (pageNumber >= MAX_STOCK_HISTORY_PAGES)
++            throw new Error("Stock thread history exceeded the pagination safety limit.");
++        cursor = nextCursor;
++    }
++    if (turns.length === 0)
++        return turns;
++    const itemsByTurn = new Map();
++    let itemCursor = null;
++    for (let pageNumber = 0; ; pageNumber += 1) {
++        const params = {
++            threadId,
++            limit: STOCK_HISTORY_PAGE_LIMIT,
++            sortDirection: "asc",
++            ...(itemCursor !== null ? { cursor: itemCursor } : {}),
++        };
++        const page = await stock.request("thread/items/list", params);
++        if (!page || !Array.isArray(page.data))
++            throw new Error("Stock thread/items/list returned an invalid page.");
++        for (const entry of page.data) {
++            if (typeof entry?.turnId !== "string" || !entry.item || typeof entry.item !== "object")
++                continue;
++            const items = itemsByTurn.get(entry.turnId) ?? [];
++            items.push(entry.item);
++            itemsByTurn.set(entry.turnId, items);
++        }
++        const nextCursor = page.nextCursor ?? null;
++        if (nextCursor === null)
++            break;
++        if (nextCursor === itemCursor)
++            throw new Error("Stock thread/items/list returned a repeated cursor.");
++        if (pageNumber >= MAX_STOCK_HISTORY_PAGES)
++            throw new Error("Stock thread items exceeded the pagination safety limit.");
++        itemCursor = nextCursor;
++    }
++    return turns.map((turn) => {
++        const items = itemsByTurn.get(turn.id);
++        return items ? { ...turn, items } : turn;
++    });
++}
++async function readStockThreadWithTurns(stock, threadId) {
++    try {
++        return await stock.request("thread/read", { threadId, includeTurns: true });
++    }
++    catch (error) {
++        if (!isPaginatedThreadReadError(error))
++            throw error;
++        const metadata = await stock.request("thread/read", { threadId, includeTurns: false });
++        const turns = await listStockThreadTurns(stock, threadId);
++        return {
++            ...metadata,
++            thread: {
++                ...metadata.thread,
++                turns,
++            },
++        };
++    }
+ }
+ function messageThreadId(message) {
+     if (!message.params || typeof message.params !== "object")
+@@ -420,16 +505,15 @@
+                 return { provider: "stock", result: projectRpcToPublicThread({ result }, owner).result };
+             }
+             if (method === "thread/read" || method === "thread/resume") {
+-                const result = await stock.request(method, params);
++                const result = method === "thread/read" && params.includeTurns === true
++                    ? await readStockThreadWithTurns(stock, resolved.epoch.backendThreadId)
++                    : await stock.request(method, params);
+                 const resume = method === "thread/resume" ? params : undefined;
+                 const includeTurns = resume
+                     ? !resume.excludeTurns
+                     : params.includeTurns ?? false;
+                 const backendTurns = resume?.initialTurnsPage && !includeTurns
+-                    ? (await stock.request("thread/read", {
+-                        threadId: resolved.epoch.backendThreadId,
+-                        includeTurns: true,
+-                    })).thread.turns
++                    ? (await readStockThreadWithTurns(stock, resolved.epoch.backendThreadId)).thread.turns
+                     : result.thread.turns;
+                 const initialTurnsPage = resume?.initialTurnsPage
+                     ? pageTurns(await this.visibleTurns(publicThreadId, backendTurns, stock), {
+@@ -447,10 +531,7 @@
+                 };
+             }
+             if (method === "thread/turns/list" || method === "thread/items/list") {
+-                const read = await stock.request("thread/read", {
+-                    threadId: resolved.epoch.backendThreadId,
+-                    includeTurns: true,
+-                });
++                const read = await readStockThreadWithTurns(stock, resolved.epoch.backendThreadId);
+                 const turns = await this.visibleTurns(publicThreadId, read.thread.turns, stock);
+                 return {
+                     provider: "stock",
+@@ -831,10 +912,7 @@
+             if (params.numTurns === 0) {
+                 const backend = target.epoch.provider === "claude"
+                     ? this.claude.readThread(target.epoch.backendThreadId, true).thread
+-                    : (await clientStock.request("thread/read", {
+-                        threadId: target.epoch.backendThreadId,
+-                        includeTurns: true,
+-                    })).thread;
++                    : (await readStockThreadWithTurns(clientStock, target.epoch.backendThreadId)).thread;
+                 return { thread: this.epochs.projectThread(params.threadId, projectItemIds(backend, target.epoch.id), true, (await this.historicalTurns(params.threadId, this.daemonStock ?? clientStock)).map((entry) => entry.turn)) };
+             }
+             const rolled = target.epoch.provider === "claude"
+@@ -1139,10 +1217,7 @@
+         if (job.targetBackendThreadId && job.targetProviderTurnId) {
+             const target = job.targetProvider === "claude"
+                 ? this.claude.readThread(job.targetBackendThreadId, true).thread
+-                : (await stock.request("thread/read", {
+-                    threadId: job.targetBackendThreadId,
+-                    includeTurns: true,
+-                })).thread;
++                : (await readStockThreadWithTurns(stock, job.targetBackendThreadId)).thread;
+             if (target.turns.some((turn) => turn.id === job.targetProviderTurnId)) {
+                 const material = await this.providerSwitchMaterial(job, stock, `${HANDOFF_DAEMON_CONNECTION_ID}:recovery:${job.id}`);
+                 const sealed = await this.finalizeProviderSwitch(job, target, material.targetSettings, material.sourceTurns, stock);
+@@ -1538,7 +1613,9 @@
+     }
+     async readOverlay(params, stock) {
+         const overlay = this.requireOverlay(params.threadId);
+-        const result = await stock.request("thread/read", params);
++        const result = params.includeTurns === true
++            ? await readStockThreadWithTurns(stock, params.threadId)
++            : await stock.request("thread/read", params);
+         return { thread: this.patchThread(result.thread, overlay, params.includeTurns === true) };
+     }
+     async resumeOverlay(params, stock) {
+@@ -1584,7 +1661,7 @@
+             }
+             else {
+                 const [read, resume] = await Promise.all([
+-                    stock.request("thread/read", { threadId, includeTurns: true }),
++                    readStockThreadWithTurns(stock, threadId),
+                     stock.request("thread/resume", { threadId, excludeTurns: true }),
+                 ]);
+                 resolved = this.epochs.seed(read.thread, "stock", resume.model, resume);
+@@ -1602,10 +1679,7 @@
+         if (resolved.epoch.provider === "claude") {
+             return this.claude.readThread(resolved.epoch.backendThreadId, true).thread.turns;
+         }
+-        const read = await stock.request("thread/read", {
+-            threadId: resolved.epoch.backendThreadId,
+-            includeTurns: true,
+-        });
++        const read = await readStockThreadWithTurns(stock, resolved.epoch.backendThreadId);
+         return read.thread.turns;
+     }
+     async hydrate(resolved, stock) {
+@@ -1699,10 +1773,7 @@
+             if (!turns) {
+                 turns = epoch.provider === "claude"
+                     ? this.claude.readThread(epoch.backendThreadId, true).thread.turns
+-                    : (await stock.request("thread/read", {
+-                        threadId: epoch.backendThreadId,
+-                        includeTurns: true,
+-                    })).thread.turns;
++                    : (await readStockThreadWithTurns(stock, epoch.backendThreadId)).thread.turns;
+                 loaded.set(epoch.epochId, turns);
+             }
+             const start = turns.findIndex((turn) => turn.id === segment.startTurnId);
+@@ -1804,10 +1875,7 @@
+             };
+         }
+         const [read, resume] = await Promise.all([
+-            stock.request("thread/read", {
+-                threadId: resolved.epoch.backendThreadId,
+-                includeTurns: true,
+-            }),
++            readStockThreadWithTurns(stock, resolved.epoch.backendThreadId),
+             stock.request("thread/resume", {
+                 threadId: resolved.epoch.backendThreadId,
+                 excludeTurns: true,
+@@ -2151,8 +2219,8 @@
+         };
+     }
+     async fullOverlayTurns(threadId, overlay, stock) {
+-        const read = await stock.request("thread/read", { threadId, includeTurns: true });
++        const read = await readStockThreadWithTurns(stock, threadId);
+         return [...overlay.inheritedTurns, ...read.thread.turns];
+     }
+ }
+-//# sourceMappingURL=service.js.map
+\ No newline at end of file
++//# sourceMappingURL=service.js.map
